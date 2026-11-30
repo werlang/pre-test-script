@@ -90,6 +90,10 @@ if not exist "%SOURCE_PATH%" (
     exit /b 1
 )
 
+REM Remove macOS metadata before copying so it never reaches WAMP
+echo Removing macOS metadata from source folder...
+call :clean_macos_junk "%SOURCE_PATH%"
+
 REM Import the exam database (the .sql inside the exam folder) right before copying
 REM Optional module: without import_database.bat the setup just skips the import
 echo Importing exam database...
@@ -145,4 +149,36 @@ echo Setup completed successfully!
 echo ========================================
 echo.
 if /I not "%SETUP_WAMP_NO_PAUSE%"=="1" pause
+exit /b 0
+
+REM ========================================
+REM Remove macOS metadata from a folder tree
+REM Usage: call :clean_macos_junk "C:\path\to\folder"
+REM ========================================
+:clean_macos_junk
+setlocal
+set "MACOS_TARGET=%~1"
+
+if not exist "%MACOS_TARGET%" (
+    echo   WARNING: Folder not found, skipping macOS cleanup: %MACOS_TARGET%
+    goto :clean_macos_junk_end
+)
+
+REM AppleDouble files (resource forks) and Finder metadata
+del /F /Q /S /A "%MACOS_TARGET%\._*" 2>nul
+del /F /Q /S /A "%MACOS_TARGET%\.DS_Store" 2>nul
+del /F /Q /S /A "%MACOS_TARGET%\.localized" 2>nul
+del /F /Q /S /A "%MACOS_TARGET%\.apdisk" 2>nul
+del /F /Q /S /A "%MACOS_TARGET%\.VolumeIcon.icns" 2>nul
+del /F /Q /S /A "%MACOS_TARGET%\.com.apple.timemachine.donotpresent" 2>nul
+
+REM macOS metadata folders (Spotlight index, trash, fsevents, temporary items)
+for /d /r "%MACOS_TARGET%" %%D in (.Spotlight-V100 .Trashes .fseventsd .TemporaryItems .AppleDouble .DocumentRevisions-V100) do (
+    rd /S /Q "%%D" 2>nul
+)
+
+echo   macOS metadata cleanup finished.
+
+:clean_macos_junk_end
+endlocal
 exit /b 0
