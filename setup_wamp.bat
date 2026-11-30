@@ -135,7 +135,37 @@ echo.
 REM ========================================
 REM Step 3: Start VS Code
 REM ========================================
-echo [3/3] Starting VS Code...
+echo [3/3] Starting monitor and VS Code...
+
+REM Monitor records Ollama / LM Studio / llama.cpp activity during the test (finish_test.bat stops it)
+if /I "%SETUP_WAMP_SKIP_MONITOR%"=="1" goto :after_monitor
+if not exist "%~dp0Monitor.ps1" (
+    echo WARNING: Monitor.ps1 not found next to this script. Skipping monitor.
+    goto :after_monitor
+)
+:start_monitor
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Monitor.ps1"
+set "MONITOR_EXIT=%ERRORLEVEL%"
+if "%MONITOR_EXIT%"=="0" goto :after_monitor
+echo.
+if "%MONITOR_EXIT%"=="2" (
+    choice /C KSA /M "Monitor is already running. [K]eep existing, [S]top old and restart, or [A]bort"
+    if errorlevel 3 exit /b 1
+    if errorlevel 2 goto :restart_monitor
+    goto :after_monitor
+)
+choice /C RSA /M "Monitor did not start (code %MONITOR_EXIT%). [R]etry, [S]kip monitor, or [A]bort"
+if errorlevel 3 exit /b 1
+if errorlevel 2 goto :after_monitor
+goto :start_monitor
+
+:restart_monitor
+echo Stopping previous monitor session...
+pushd "%TEMP%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Monitor.ps1" -Shutdown
+popd
+goto :start_monitor
+:after_monitor
 
 if /I "%SETUP_WAMP_SKIP_CODE_LAUNCH%"=="1" (
     echo Skipping VS Code launch.
