@@ -20,6 +20,8 @@ São três scripts, que ficam juntos na raiz do pendrive:
 - **`cleanup_wamp.bat`**: só limpa o computador (etapas 1 a 7). Pode ser executado sozinho, por exemplo depois da prova.
 - **`import_database.bat`**: importa (ou remove) o banco da prova. Pode ser executado sozinho.
 
+Também há `finish_test.bat` (copia a prova de volta para o pendrive e limpa) e `Monitor.ps1` (registra o uso de Ollama, LM Studio e llama.cpp durante a prova). Veja [MONITOR.md](MONITOR.md).
+
 Os módulos são opcionais: se `cleanup_wamp.bat` ou `import_database.bat` não estiver no pendrive, quem o chamaria avisa e pula aquela etapa. No setup, se um módulo existir e falhar, o setup para. No cleanup, uma falha ao remover um banco (ex: MySQL desligado) só gera um aviso, e a limpeza dos arquivos continua.
 
 | Etapa | Script | Ação | Motivo |
