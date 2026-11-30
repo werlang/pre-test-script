@@ -90,6 +90,31 @@ if not exist "%SOURCE_PATH%" (
     exit /b 1
 )
 
+REM Import the exam database (the .sql inside the exam folder) right before copying
+REM Optional module: without import_database.bat the setup just skips the import
+echo Importing exam database...
+if not exist "%~dp0import_database.bat" (
+    echo WARNING: import_database.bat not found next to this script. Skipping database import.
+    echo.
+    goto :after_import
+)
+
+set "IMPORT_DATABASE_NO_PAUSE=1"
+call "%~dp0import_database.bat" "%~dp0%SOURCE_FOLDER%"
+set "IMPORT_EXIT_CODE=%ERRORLEVEL%"
+set "IMPORT_DATABASE_NO_PAUSE="
+
+REM Exit code 3 means the exam has no .sql file, so there is nothing to import
+if "%IMPORT_EXIT_CODE%"=="3" (
+    echo Skipping database import.
+) else if not "%IMPORT_EXIT_CODE%"=="0" (
+    echo ERROR: Database import failed. Setup aborted.
+    pause
+    exit /b 1
+)
+echo.
+
+:after_import
 echo Copying from %SOURCE_PATH% to %PROJECT_DEST%...
 robocopy "%SOURCE_PATH%" "%PROJECT_DEST%" /E /COPY:DAT /R:2 /W:1 /NFL /NDL /NJH /NJS /NP >nul
 set "COPY_EXIT_CODE=%ERRORLEVEL%"

@@ -125,9 +125,31 @@ echo ALUNO user profile cleaned successfully.
 echo.
 
 REM ========================================
-REM Step 4: Clean WAMP www folder
+REM Step 4: Drop databases of projects in WAMP www
+REM Must run before www is cleaned, because the .sql files live there
 REM ========================================
-echo [4/6] Cleaning WAMP www folder...
+echo [4/7] Dropping databases of projects in WAMP www...
+
+REM Optional module: without import_database.bat the cleanup just skips this step
+if not exist "%~dp0import_database.bat" (
+    echo WARNING: import_database.bat not found next to this script. Skipping database cleanup.
+    echo.
+    goto :after_db_cleanup
+)
+
+set "IMPORT_DATABASE_NO_PAUSE=1"
+for /d %%P in ("%WAMP_WWW%\*") do call :drop_project_database "%%~fP"
+set "IMPORT_DATABASE_NO_PAUSE="
+
+echo Database cleanup step finished.
+echo.
+
+:after_db_cleanup
+
+REM ========================================
+REM Step 5: Clean WAMP www folder
+REM ========================================
+echo [5/7] Cleaning WAMP www folder...
 
 if not exist "%WAMP_WWW%" (
     echo ERROR: WAMP www folder not found at %WAMP_WWW%
@@ -143,9 +165,9 @@ echo WAMP www folder cleaned successfully.
 echo.
 
 REM ========================================
-REM Step 5: Sync VS Code extensions
+REM Step 6: Sync VS Code extensions
 REM ========================================
-echo [5/6] Syncing VS Code extensions...
+echo [6/7] Syncing VS Code extensions...
 
 if /I "%SETUP_WAMP_SKIP_EXTENSION_SYNC%"=="1" (
     echo Skipping extension sync.
@@ -158,9 +180,9 @@ echo VS Code extension sync step finished.
 echo.
 
 REM ========================================
-REM Step 6: Empty the recycle bin
+REM Step 7: Empty the recycle bin
 REM ========================================
-echo [6/6] Emptying the recycle bin...
+echo [7/7] Emptying the recycle bin...
 
 if /I "%SETUP_WAMP_SKIP_RECYCLE_BIN%"=="1" (
     echo Skipping recycle bin cleanup.
@@ -179,3 +201,18 @@ exit /b 0
 :sync_extensions
 powershell -NoProfile -ExecutionPolicy Bypass -Command "& { $ErrorActionPreference = 'Stop'; $extensionList = '%EXTENSION_LIST%'; if (-not (Test-Path -LiteralPath $extensionList)) { Write-Host ('WARNING: Extension list not found at ' + $extensionList + '. Skipping extension sync.'); exit 0 }; if (-not (Get-Command code -ErrorAction SilentlyContinue)) { Write-Host 'WARNING: VS Code CLI (code) not found. Skipping extension sync.'; exit 0 }; $desired = Get-Content -LiteralPath $extensionList | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') } | Sort-Object -Unique; $current = @(code --list-extensions); if ($LASTEXITCODE -ne 0) { Write-Host 'WARNING: Could not list installed extensions. Skipping extension sync.'; exit 0 }; $current = $current | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object -Unique; foreach ($ext in $current) { if ($desired -notcontains $ext) { Write-Host ('Uninstalling extension: ' + $ext); code --uninstall-extension $ext --force; if ($LASTEXITCODE -ne 0) { Write-Host ('WARNING: Failed to uninstall ' + $ext + '. Continuing...') } else { Write-Host ('Removed extension: ' + $ext) } } else { Write-Host ('Keeping required extension: ' + $ext) } }; foreach ($ext in $desired) { if ($current -notcontains $ext) { Write-Host ('Installing extension: ' + $ext); code --install-extension $ext; if ($LASTEXITCODE -ne 0) { Write-Host ('WARNING: Failed to install ' + $ext + '. Continuing...') } else { Write-Host ('Installed extension: ' + $ext) } } else { Write-Host ('Extension already installed: ' + $ext) } }; exit 0 }"
 exit /b %ERRORLEVEL%
+
+REM ========================================
+REM Drop the database of one www project via import_database.bat cleanup
+REM A project without .sql (exit code 3) is skipped; other failures only warn,
+REM so the file cleanup still runs even if MySQL is not started
+REM Usage: call :drop_project_database "C:\wamp64\www\project"
+REM ========================================
+:drop_project_database
+echo - Project: %~nx1
+call "%~dp0import_database.bat" "%~1" cleanup
+set "DROP_EXIT_CODE=%ERRORLEVEL%"
+if "%DROP_EXIT_CODE%"=="0" exit /b 0
+if "%DROP_EXIT_CODE%"=="3" exit /b 0
+echo   WARNING: Could not drop the database of %~nx1. Continuing...
+exit /b 0
