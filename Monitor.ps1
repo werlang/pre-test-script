@@ -1,14 +1,16 @@
 <#
 .SYNOPSIS
-    Records when Ollama, LM Studio or llama.cpp processes run during an assessment.
+    Records LLM runtime activity and Plug and Play device connections during an assessment.
 
 .DESCRIPTION
     .\Monitor.ps1             Start monitoring (hidden background process).
+    .\Monitor.ps1 -SetupDrive E:
+                              Mark the physical setup drive as authorized for this session.
     .\Monitor.ps1 -Shutdown   Stop monitoring and copy the session log into the CURRENT directory.
     .\Monitor.ps1 -Shutdown -SessionId <id>
                               Re-export a session that already finished (recovery).
 
-    Records process presence and lifetimes only. A running runtime does not prove
+    Records process lifetimes and device metadata. A running runtime does not prove
     inference or misconduct. Same-user files and processes are NOT tamper-proof.
     See MONITOR.md.
 #>
@@ -17,7 +19,9 @@ param(
     [switch]$Shutdown,
     [switch]$Background,   # internal: the detached monitoring process
     [ValidatePattern('^[0-9a-f]{12}$')]
-    [string]$SessionId
+    [string]$SessionId,
+    [ValidatePattern('^[A-Za-z]:$')]
+    [string]$SetupDrive
 )
 
 # =====================================================================
@@ -25,6 +29,7 @@ param(
 # =====================================================================
 $Config = @{
     PollMs              = 500    # scan interval
+    DevicePollSeconds   = 2      # interval between Plug and Play snapshots
     HeartbeatSeconds    = 60
     ReadyTimeoutSeconds = 20     # launcher waits this long for the background monitor
     StopTimeoutSeconds  = 30     # shutdown waits this long for the monitor to finish
@@ -339,9 +344,89 @@ function Invoke-Scan {
     }
 }
 
-# Runs the detached monitor. Returns an exit code.
+# Returns a physical device's PnP container ID when Windows supplies one.
+function Get-DeviceContainerId {
+    param([string]$InstanceId)
+
+    try {
+        $property = Get-PnpDeviceProperty -InstanceId $InstanceId -KeyName 'DEVPKEY_Device_ContainerId' -ErrorAction Stop
+        $containerId = [guid]::Empty
+        if (-not [guid]::TryParse([string]$property.Data, [ref]$containerId)) { return }
+        # The shared system container must never authorize unrelated devices.
+        if ($containerId -ne [guid]::Empty -and $containerId -ne [guid]'00000000-0000-0000-ffff-ffffffffffff') {
+            return $containerId
+        }
+    } catch { }
+}
+
+# Resolve the setup letter once, while the drive is mounted. A later device
+# reusing that letter must still match the original PnP identity.
+function Get-SetupDevice {
+    param([string]$Drive)
+
+    if (-not $Drive) { return }
+    try {
+        $volume = Get-CimInstance -ClassName Win32_LogicalDisk -Filter ("DeviceID='{0}'" -f $Drive) -ErrorAction Stop
+        if (-not $volume) { return }
+        $disks = @($volume |
+            Get-CimAssociatedInstance -Association Win32_LogicalDiskToPartition -ErrorAction Stop |
+            Get-CimAssociatedInstance -Association Win32_DiskDriveToDiskPartition -ErrorAction Stop |
+            Sort-Object -Property DeviceID -Unique)
+        if ($disks.Count -ne 1 -or -not $disks[0].PNPDeviceID) { return }
+
+        $instanceId = $disks[0].PNPDeviceID
+        @{
+            InstanceId = $instanceId
+            ContainerId = Get-DeviceContainerId $instanceId
+        }
+    } catch { }
+}
+
+# Log new PnP instance IDs against the last successful snapshot. The first
+# snapshot is a baseline, which includes the drive used to start the exam.
+function Invoke-DeviceScan {
+    param($Mon)
+
+    try {
+        $devices = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
+    } catch {
+        if (-not $Mon.DeviceEnumFailing) {
+            Write-LogEvent $Mon 'coverage_gap' @{
+                scope = 'devices'
+                message = 'Plug and Play enumeration failed; device connections may be missed until it recovers.'
+            }
+            $Mon.DeviceEnumFailing = $true
+        }
+        return
+    }
+    $Mon.DeviceEnumFailing = $false
+
+    $present = @{}
+    foreach ($device in $devices) {
+        $id = $device.InstanceId
+        if (-not $id -or $present.ContainsKey($id)) { continue }
+        $present[$id] = $true
+        if ($null -ne $Mon.PresentDevices -and -not $Mon.PresentDevices.ContainsKey($id)) {
+            $whitelisted = $false
+            if ($Mon.SetupDevice) {
+                $whitelisted = $id -eq $Mon.SetupDevice.InstanceId -or (
+                    $Mon.SetupDevice.ContainerId -and (Get-DeviceContainerId $id) -eq $Mon.SetupDevice.ContainerId
+                )
+            }
+            Write-LogEvent $Mon 'device_connected' @{
+                deviceInstanceId = $id
+                deviceName       = $device.FriendlyName
+                deviceClass      = $device.Class
+                whitelisted      = $whitelisted
+            }
+        }
+    }
+    $Mon.PresentDevices = $present
+}
+
+# Runs the detached monitor with an optional authorized setup drive. Returns an exit code.
 function Start-Monitoring {
-    param([string]$Id)
+    param([string]$Id, [string]$Drive)
     $WarningPreference = 'SilentlyContinue'; $ProgressPreference = 'SilentlyContinue'
     $paths = Get-SessionPaths $Id
     $instance = New-MonitorMutex 'Instance'
@@ -358,6 +443,8 @@ function Start-Monitoring {
         $mon = @{
             SessionId = $Id; Writer = $writer; Tracked = @{}; Rejected = @{}; VersionCache = @{}
             EnumFailing = $false; LastError = $null
+            PresentDevices = $null; DeviceEnumFailing = $false
+            SetupDevice = Get-SetupDevice $Drive
         }
 
         $self = [System.Diagnostics.Process]::GetCurrentProcess()
@@ -368,16 +455,31 @@ function Start-Monitoring {
         Write-LogEvent $mon 'session_start' @{
             user = $env:USERNAME; computer = $env:COMPUTERNAME; pid = $self.Id
             pollMs = $Config.PollMs; sessionStartUtc = $startUtc.ToString('o')
+            devicePollSeconds = $Config.DevicePollSeconds
+            setupDeviceInstanceId = $mon.SetupDevice.InstanceId
+        }
+        if ($Drive -and -not $mon.SetupDevice) {
+            Write-LogEvent $mon 'coverage_gap' @{
+                scope = 'setup_device_whitelist'
+                message = 'Could not identify the physical setup drive; no devices are whitelisted.'
+            }
         }
 
-        Invoke-Scan $mon                       # first scan BEFORE signalling readiness
+        # Capture both baselines before the launcher lets the assessment proceed.
+        Invoke-Scan $mon
+        Invoke-DeviceScan $mon
         Set-Content -LiteralPath $paths.Ready -Value $Id -Encoding ASCII
         $ready = $true
 
         $heartbeat = [System.Diagnostics.Stopwatch]::StartNew()
+        $devicePoll = [System.Diagnostics.Stopwatch]::StartNew()
         while (-not (Test-Path -LiteralPath $paths.Stop)) {
             try {
                 Invoke-Scan $mon
+                if ($devicePoll.Elapsed.TotalSeconds -ge $Config.DevicePollSeconds) {
+                    $devicePoll.Restart()
+                    Invoke-DeviceScan $mon
+                }
                 if ($heartbeat.Elapsed.TotalSeconds -ge $Config.HeartbeatSeconds) {
                     Write-LogEvent $mon 'heartbeat' @{ trackedProcesses = $mon.Tracked.Count }
                     $heartbeat.Restart()
@@ -464,6 +566,7 @@ function Invoke-Launch {
         $paths = Get-SessionPaths $id
         # Quote the script path: it may contain spaces (e.g. a flash drive label).
         $argList = @('-NoProfile', '-WindowStyle', 'Hidden', '-File', ('"{0}"' -f $PSCommandPath), '-Background', '-SessionId', $id)
+        if ($SetupDrive) { $argList += @('-SetupDrive', $SetupDrive) }
         # Set WorkingDirectory off the flash drive so it can be safely ejected after setup.
         $proc = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList -WorkingDirectory (Get-RootDir) -WindowStyle Hidden -PassThru
 
@@ -561,7 +664,7 @@ $script:RuleIndex = Build-RuleIndex $Watchlist
 function Get-ExitCode { param($Result) [int](@($Result)[-1]) }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    if ($Background) { exit (Get-ExitCode (Start-Monitoring -Id $SessionId)) }
+    if ($Background) { exit (Get-ExitCode (Start-Monitoring -Id $SessionId -Drive $SetupDrive)) }
     elseif ($Shutdown) { exit (Get-ExitCode (Invoke-Shutdown -Id $SessionId)) }
     else { exit (Get-ExitCode (Invoke-Launch)) }
 }

@@ -144,7 +144,7 @@ if not exist "%~dp0Monitor.ps1" (
     goto :after_monitor
 )
 :start_monitor
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Monitor.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Monitor.ps1" -SetupDrive "%~d0"
 set "MONITOR_EXIT=%ERRORLEVEL%"
 if "%MONITOR_EXIT%"=="0" goto :after_monitor
 echo.

@@ -1,6 +1,6 @@
-# Monitor.ps1 — LLM runtime monitor
+# Monitor.ps1 — LLM runtime and device monitor
 
-Records when **Ollama**, **LM Studio** or **llama.cpp** processes are running during a test. It logs process presence and lifetimes only: a running runtime does not prove inference or misconduct. Students must be told about the monitoring through the assessment procedure.
+Records when **Ollama**, **LM Studio** or **llama.cpp** processes are running during a test and when Windows detects a newly present Plug and Play device, such as a USB flash drive, an external drive or a phone. The log records process presence and device connections. Students must be told about the monitoring through the assessment procedure.
 
 Runs as a standard user on built-in Windows PowerShell 5.1. No services, scheduled tasks or startup entries. It never kills monitored programs and never captures prompts, screens, keystrokes, command lines or memory.
 
@@ -8,10 +8,10 @@ Runs as a standard user on built-in Windows PowerShell 5.1. No services, schedul
 
 | When | Script | What happens |
 |------|--------|--------------|
-| Test start | `setup_wamp.bat` (step 3) | Runs `Monitor.ps1`. If a watched program is already running, a dialog lists it; close it and press a key to retry. Otherwise a hidden background monitor starts. |
+| Test start | `setup_wamp.bat` (step 3) | Runs `Monitor.ps1` with the drive letter of the setup script. If a watched program is already running, a dialog lists it; close it and press a key to retry. Otherwise a hidden background monitor starts. |
 | Test end | `finish_test.bat` (step 4) | After the project is copied, runs `Monitor.ps1 -Shutdown` from the copied project folder, so the log lands **inside the project folder** on the pendrive. Then cleanup runs. |
 
-Manual use: `.\Monitor.ps1` and `.\Monitor.ps1 -Shutdown` (export goes to the **current directory**). Set `SETUP_WAMP_SKIP_MONITOR=1` to skip the monitor in setup.
+Manual use: `.\Monitor.ps1` and `.\Monitor.ps1 -Shutdown` (export goes to the **current directory**). Start with `.\Monitor.ps1 -SetupDrive E:` to identify the authorized setup drive in a manual session. Set `SETUP_WAMP_SKIP_MONITOR=1` to skip the monitor in setup.
 
 ## Execution policy
 
@@ -32,7 +32,7 @@ Edit `$Watchlist` at the top of `Monitor.ps1`. Matching is by process name (case
 - Active logs and state: `%LOCALAPPDATA%\LlmMonitor\logs\<start>_<sessionId>.jsonl` (state in `...\state\`), restricted to the user, SYSTEM and Administrators. Old sessions are never deleted.
 - Export name: `LlmMonitor_<startUtc>_<sessionId>.jsonl`; existing files are never overwritten; the original is kept.
 
-One JSON object per line (UTF-8). Events: `session_start`, `watched_process_discovered`, `watched_process_gone`, `watched_process_running_at_end`, `coverage_gap`, `monitor_error`, `heartbeat`, `session_end`.
+One JSON object per line (UTF-8). Events include `session_start`, `watched_process_discovered`, `watched_process_gone`, `watched_process_running_at_end`, `device_connected`, `coverage_gap`, `monitor_error`, `heartbeat` and `session_end`.
 
 ```json
 {"timestampUtc":"2026-11-30T18:05:01.2Z","sessionId":"3f9a1c07b2de","eventType":"watched_process_discovered","runtime":"Ollama","kind":"Direct","matchReason":"name:ollama","processName":"ollama","pid":4321,"parentPid":1200,"creationTimeUtc":"2026-11-30T18:05:00.9Z","creationTimeSource":"os","path":"C:\\Users\\aluno\\AppData\\Local\\Programs\\Ollama\\ollama.exe"}
@@ -40,6 +40,14 @@ One JSON object per line (UTF-8). Events: `session_start`, `watched_process_disc
 ```
 
 Creation time is the real OS value when readable. Exit times are **observations** (about 500 ms resolution), never exact.
+
+The first successful device scan establishes the baseline. Each `device_connected` event includes the observation time, the Windows device instance ID and the name and class when available. The Monitor collects device metadata only. A `coverage_gap` with `scope: "devices"` indicates that device enumeration failed.
+
+The Monitor resolves the physical setup drive at the start of the session. When that drive is removed and reconnected to run `finish_test.bat`, its connection events carry `whitelisted: true` if the Windows device instance ID or physical device container matches the setup drive. Drive letter changes do not affect this match. Other events carry `whitelisted: false`, including entries that Windows cannot associate with the authorized drive. If the setup drive cannot be resolved at startup, a `coverage_gap` with `scope: "setup_device_whitelist"` is written.
+
+```json
+{"timestampUtc":"2026-11-30T18:50:21.0Z","sessionId":"3f9a1c07b2de","eventType":"device_connected","deviceInstanceId":"USBSTOR\\DISK&VEN_GENERIC&PROD_FLASH_DISK\\1234&0","deviceName":"Generic Flash Disk USB Device","deviceClass":"DiskDrive","whitelisted":true}
+```
 
 ## Recovery
 
@@ -52,7 +60,8 @@ Exit codes: 0 ok, 1 no active monitor, 2 already running, 3 watched program runn
 
 ## Limitations
 
-- Polling every ~500 ms: processes shorter than that can be missed.
+- Process scans target a 500 ms interval. Short-lived processes can be missed, especially while a device scan is running.
+- Device scans run about every 2 seconds. A connection and removal between scans can be missed. One physical device can appear as several Plug and Play entries. Windows can also report virtual devices or devices reactivated by the system.
 - Path, version and parent PID are optional and may be unreadable (access denied); events are still logged without them.
 - Renamed or custom binaries, WSL and containers are **not detected**. Windows-side forwarders are not covered either.
 - Same-account tampering: a student can stop the monitor or edit its files. This is evidence, not proof.
@@ -70,6 +79,7 @@ Exit codes: 0 ok, 1 no active monitor, 2 already running, 3 watched program runn
 - [ ] Clean start, then close the terminal: no window remains; `powershell.exe` is in Task Manager.
 - [ ] Launch, close and relaunch each runtime (Ollama, LM Studio, llama-server/cli): one discovered and one gone event each.
 - [ ] Several instances at once: each tracked separately.
+- [ ] Start via `setup_wamp.bat` on the assessment flash drive. Remove the drive and wait a few seconds. Insert a second flash drive, then reconnect the assessment drive and run `finish_test.bat`. Verify that the exported log marks the assessment drive `whitelisted: true` and the second drive `whitelisted: false`, including when the second drive receives the original drive letter.
 - [ ] `-Shutdown` from a different folder: log exported there; original kept.
 - [ ] Script path with spaces (e.g. `E:\My Drive\pre-test`).
 - [ ] Second `Monitor.ps1` while running: "already running" (code 2). Two simultaneous `-Shutdown`: both succeed.
@@ -82,3 +92,4 @@ Exit codes: 0 ok, 1 no active monitor, 2 already running, 3 watched program runn
 - Ollama: https://docs.ollama.com/windows and https://github.com/ollama/ollama
 - LM Studio: https://lmstudio.ai/docs (app, `lms` CLI, llmster)
 - llama.cpp: https://github.com/ggml-org/llama.cpp
+- Windows Plug and Play inventory: [Get-PnpDevice -PresentOnly](https://learn.microsoft.com/en-us/powershell/module/pnpdevice/get-pnpdevice?view=windowsserver2025-ps#-presentonly)
