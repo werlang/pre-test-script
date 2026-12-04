@@ -8,14 +8,14 @@ Runs as a standard user on built-in Windows PowerShell 5.1. No services, schedul
 
 | When | Script | What happens |
 |------|--------|--------------|
-| Test start | `setup_wamp.bat` (step 4) | Runs `Monitor.ps1` with the drive letter of the setup script. If a watched program is already running, a dialog lists it; close it and press a key to retry. Otherwise a hidden background monitor starts. `settings.json` decides what is monitored (see below). |
-| Test end | `finish_test.bat` (step 4) | After the project is copied, runs `Monitor.ps1 -Shutdown` from the copied project folder, so the log lands **inside the project folder** on the pendrive (next to the script when `copyProjectBack` is `false`). Then cleanup runs. |
+| Test start | `setup_session.bat` (step 4) | Runs `Monitor.ps1` with the drive letter of the setup script. If a watched program is already running, a dialog lists it; close it and press a key to retry. Otherwise a hidden background monitor starts. `settings.json` decides what is monitored (see below). |
+| Test end | `finish_session.bat` (step 4) | After the project is copied, runs `Monitor.ps1 -Shutdown` from the copied project folder, so the log lands **inside the project folder** on the pendrive (next to the script when `copyProjectBack` is `false`). Then cleanup runs. |
 
 Manual use: `.\Monitor.ps1` and `.\Monitor.ps1 -Shutdown` (export goes to the **current directory**). Start with `.\Monitor.ps1 -SetupDrive E:` to identify the authorized setup drive in a manual session. Set `SETUP_WAMP_SKIP_MONITOR=1` to skip the monitor in setup.
 
 ## Settings
 
-`setup_wamp.bat` turns the `settings.json` keys into `Monitor.ps1` options (see the README for the whole file):
+`setup_session.bat` turns the `settings.json` keys into `Monitor.ps1` options (see the README for the whole file):
 
 | `settings.json` | Default | `Monitor.ps1` option |
 |-----------------|---------|----------------------|
@@ -55,7 +55,7 @@ Creation time is the real OS value when readable. Exit times are **observations*
 
 The first successful device scan establishes the baseline. Each `device_connected` event includes the observation time, the Windows device instance ID and the name and class when available. The Monitor collects device metadata only. A `coverage_gap` with `scope: "devices"` indicates that device enumeration failed.
 
-The Monitor resolves the physical setup drive at the start of the session. When that drive is removed and reconnected to run `finish_test.bat`, its connection events carry `whitelisted: true` if the Windows device instance ID or physical device container matches the setup drive. Drive letter changes do not affect this match. Other events carry `whitelisted: false`, including entries that Windows cannot associate with the authorized drive. If the setup drive cannot be resolved at startup, a `coverage_gap` with `scope: "setup_device_whitelist"` is written.
+The Monitor resolves the physical setup drive at the start of the session. When that drive is removed and reconnected to run `finish_session.bat`, its connection events carry `whitelisted: true` if the Windows device instance ID or physical device container matches the setup drive. Drive letter changes do not affect this match. Other events carry `whitelisted: false`, including entries that Windows cannot associate with the authorized drive. If the setup drive cannot be resolved at startup, a `coverage_gap` with `scope: "setup_device_whitelist"` is written.
 
 ```json
 {"timestampUtc":"2026-11-30T18:50:21.0Z","sessionId":"3f9a1c07b2de","eventType":"device_connected","deviceInstanceId":"USBSTOR\\DISK&VEN_GENERIC&PROD_FLASH_DISK\\1234&0","deviceName":"Generic Flash Disk USB Device","deviceClass":"DiskDrive","whitelisted":true}
@@ -91,13 +91,13 @@ Exit codes: 0 ok, 1 no active monitor, 2 already running, 3 watched program runn
 - [ ] Clean start, then close the terminal: no window remains; `powershell.exe` is in Task Manager.
 - [ ] Launch, close and relaunch each runtime (Ollama, LM Studio, llama-server/cli): one discovered and one gone event each.
 - [ ] Several instances at once: each tracked separately.
-- [ ] Start via `setup_wamp.bat` on the assessment flash drive. Remove the drive and wait a few seconds. Insert a second flash drive, then reconnect the assessment drive and run `finish_test.bat`. Verify that the exported log marks the assessment drive `whitelisted: true` and the second drive `whitelisted: false`, including when the second drive receives the original drive letter.
+- [ ] Start via `setup_session.bat` on the assessment flash drive. Remove the drive and wait a few seconds. Insert a second flash drive, then reconnect the assessment drive and run `finish_session.bat`. Verify that the exported log marks the assessment drive `whitelisted: true` and the second drive `whitelisted: false`, including when the second drive receives the original drive letter.
 - [ ] `-Shutdown` from a different folder: log exported there; original kept.
 - [ ] Script path with spaces (e.g. `E:\My Drive\pre-test`).
 - [ ] Second `Monitor.ps1` while running: "already running" (code 2). Two simultaneous `-Shutdown`: both succeed.
 - [ ] Export to a read-only folder: failure message, original kept, recovery command works.
 - [ ] Kill the monitor from Task Manager, start again: stale session handled, old log kept.
-- [ ] Full flow: `setup_wamp.bat`, launch a runtime, `finish_test.bat`: log inside the copied project folder.
+- [ ] Full flow: `setup_session.bat`, launch a runtime, `finish_session.bat`: log inside the copied project folder.
 - [ ] `settings.json` with `monitorLocalLlm: false`: launching Ollama is not logged and does not block the start; device events still are. With `monitorExternalDrive: false`: the reverse.
 - [ ] `settings.json` with `llmProcesses: "notepad"`: opening Notepad is logged (and blocks the start if open), Ollama is not watched.
 

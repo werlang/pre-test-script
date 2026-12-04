@@ -10,7 +10,7 @@ cd /d "%~dp0"
 
 REM ========================================
 REM Cleanup Script for WAMP Lab Computers
-REM Can run on its own or be called by setup_wamp.bat
+REM Can run on its own or be called by setup_session.bat and finish_session.bat
 REM ========================================
 
 if not defined USER_PROFILE_ROOT set "USER_PROFILE_ROOT=%USERPROFILE%"

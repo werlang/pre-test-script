@@ -5,9 +5,29 @@ REM Always run from this script folder (important when launched by double-click)
 cd /d "%~dp0"
 
 REM ========================================
-REM Setup Script for WAMP Development
-REM Runs cleanup_wamp.bat, imports the exam database, copies the exam project and opens VS Code
+REM Session Setup Script
+REM Runs the operations enabled in the optional settings.json (see README.md):
+REM cleanup, WAMP start, macOS metadata removal, database import, project copy,
+REM monitoring and VS Code launch. A setting that is not present keeps its default (enabled).
 REM ========================================
+
+REM ========================================
+REM Load the optional settings.json: every setting present becomes a variable
+REM ========================================
+set "SETTINGS_ERROR="
+if exist "%~dp0settings.json" (
+    if not exist "%~dp0Read-Settings.ps1" (
+        echo ERROR: settings.json found but Read-Settings.ps1 is missing next to this script.
+        pause
+        exit /b 1
+    )
+    for /f "usebackq tokens=1* delims==" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Read-Settings.ps1" -Path "%~dp0settings.json"`) do set "%%A=%%B"
+)
+if defined SETTINGS_ERROR (
+    echo ERROR: Invalid settings.json. Fix it and run again.
+    pause
+    exit /b 1
+)
 
 if not defined WAMP_WWW set "WAMP_WWW=C:\wamp64\www"
 
@@ -15,10 +35,16 @@ echo Starting setup process...
 echo.
 
 REM ========================================
-REM Step 1: Clean the computer
+REM Step 1: Clean the computer (setting: cleanup)
 REM ========================================
-echo [1/3] Running cleanup...
+echo [1/4] Running cleanup...
 echo.
+
+if "%CFG_CLEANUP%"=="0" (
+    echo Cleanup is disabled in settings.json. Skipping cleanup.
+    echo.
+    goto :after_cleanup
+)
 
 REM Optional module: without cleanup_wamp.bat the setup just skips this step
 if not exist "%~dp0cleanup_wamp.bat" (
@@ -41,10 +67,53 @@ if not "%CLEANUP_EXIT_CODE%"=="0" (
 :after_cleanup
 
 REM ========================================
-REM Step 2: Copy project from flash drive
+REM Step 2: Start WAMP (setting: startWamp, passed on as WAMP_AUTOSTART)
 REM ========================================
-echo [2/3] Copying project from flash drive...
+echo [2/4] Starting WAMP...
 
+if "%WAMP_AUTOSTART%"=="0" (
+    echo WAMP start is disabled in settings.json. Skipping.
+    echo.
+    goto :after_wamp
+)
+
+REM Optional module: without start_wamp.bat the setup just skips this step
+if not exist "%~dp0start_wamp.bat" (
+    echo WARNING: start_wamp.bat not found next to this script. Skipping WAMP start.
+    echo.
+    goto :after_wamp
+)
+
+set "START_WAMP_NO_PAUSE=1"
+call "%~dp0start_wamp.bat"
+set "START_WAMP_EXIT_CODE=%ERRORLEVEL%"
+set "START_WAMP_NO_PAUSE="
+if not "%START_WAMP_EXIT_CODE%"=="0" (
+    echo ERROR: Could not start WAMP. Setup aborted.
+    pause
+    exit /b 1
+)
+
+:after_wamp
+
+REM ========================================
+REM Step 3: Prepare the project from the flash drive
+REM (settings: sourceFolder, removeMacosJunk, importDb, dbFile, copyProject)
+REM ========================================
+echo [3/4] Preparing the project from the flash drive...
+
+REM The source folder is only needed when one of its three operations is enabled
+set "NEED_SOURCE="
+if not "%CFG_REMOVE_MACOS_JUNK%"=="0" set "NEED_SOURCE=1"
+if not "%CFG_IMPORT_DB%"=="0" set "NEED_SOURCE=1"
+if not "%CFG_COPY_PROJECT%"=="0" set "NEED_SOURCE=1"
+if not defined NEED_SOURCE (
+    echo macOS metadata removal, database import and project copy are disabled in settings.json. Skipping.
+    echo.
+    goto :after_project
+)
+
+REM Source folder: settings.json (sourceFolder), then the SOURCE_FOLDER variable, then ask
 if defined SOURCE_FOLDER (
     echo Using source folder name: %SOURCE_FOLDER%
 ) else (
@@ -90,13 +159,25 @@ if not exist "%SOURCE_PATH%" (
     exit /b 1
 )
 
-REM Remove macOS metadata before copying so it never reaches WAMP
+REM Remove macOS metadata before copying so it never reaches WAMP (setting: removeMacosJunk)
+if "%CFG_REMOVE_MACOS_JUNK%"=="0" (
+    echo macOS metadata removal is disabled in settings.json. Skipping.
+    goto :after_macos_cleanup
+)
 echo Removing macOS metadata from source folder...
 call :clean_macos_junk "%SOURCE_PATH%"
+:after_macos_cleanup
 
-REM Import the exam database (the .sql inside the exam folder) right before copying
+REM Import the database (the .sql inside the source folder, or dbFile) right before copying
+REM (setting: importDb)
+if "%CFG_IMPORT_DB%"=="0" (
+    echo Database import is disabled in settings.json. Skipping.
+    echo.
+    goto :after_import
+)
+
 REM Optional module: without import_database.bat the setup just skips the import
-echo Importing exam database...
+echo Importing database...
 if not exist "%~dp0import_database.bat" (
     echo WARNING: import_database.bat not found next to this script. Skipping database import.
     echo.
@@ -108,7 +189,7 @@ call "%~dp0import_database.bat" "%~dp0%SOURCE_FOLDER%"
 set "IMPORT_EXIT_CODE=%ERRORLEVEL%"
 set "IMPORT_DATABASE_NO_PAUSE="
 
-REM Exit code 3 means the exam has no .sql file, so there is nothing to import
+REM Exit code 3 means the source folder has no .sql file, so there is nothing to import
 if "%IMPORT_EXIT_CODE%"=="3" (
     echo Skipping database import.
 ) else if not "%IMPORT_EXIT_CODE%"=="0" (
@@ -119,6 +200,14 @@ if "%IMPORT_EXIT_CODE%"=="3" (
 echo.
 
 :after_import
+
+REM Copy the project to the WAMP folder (setting: copyProject)
+if "%CFG_COPY_PROJECT%"=="0" (
+    echo Project copy is disabled in settings.json. Skipping.
+    echo.
+    goto :after_project
+)
+
 echo Copying from %SOURCE_PATH% to %PROJECT_DEST%...
 robocopy "%SOURCE_PATH%" "%PROJECT_DEST%" /E /COPY:DAT /R:2 /W:1 /NFL /NDL /NJH /NJS /NP >nul
 set "COPY_EXIT_CODE=%ERRORLEVEL%"
@@ -132,19 +221,36 @@ if %COPY_EXIT_CODE% GEQ 8 (
 echo Files copied successfully.
 echo.
 
-REM ========================================
-REM Step 3: Start VS Code
-REM ========================================
-echo [3/3] Starting monitor and VS Code...
+:after_project
 
-REM Monitor records Ollama / LM Studio / llama.cpp activity during the test (finish_test.bat stops it)
+REM ========================================
+REM Step 4: Start the monitor and VS Code
+REM ========================================
+echo [4/4] Starting monitor and VS Code...
+
+REM Monitor records LLM process activity and device connections (finish_session.bat stops it)
+REM (settings: monitorLocalLlm, llmProcesses, monitorExternalDrive)
+set "MONITOR_ON="
+if not "%CFG_MONITOR_LLM%"=="0" set "MONITOR_ON=1"
+if not "%CFG_MONITOR_DRIVE%"=="0" set "MONITOR_ON=1"
+if not defined MONITOR_ON (
+    echo Monitoring is disabled in settings.json. Skipping monitor.
+    goto :after_monitor
+)
 if /I "%SETUP_WAMP_SKIP_MONITOR%"=="1" goto :after_monitor
 if not exist "%~dp0Monitor.ps1" (
     echo WARNING: Monitor.ps1 not found next to this script. Skipping monitor.
     goto :after_monitor
 )
+
+REM Monitor.ps1 options: the setup drive is whitelisted only when devices are monitored
+set "MONITOR_ARGS=-SetupDrive %~d0"
+if "%CFG_MONITOR_DRIVE%"=="0" set "MONITOR_ARGS=-NoDevices"
+if "%CFG_MONITOR_LLM%"=="0" set "MONITOR_ARGS=%MONITOR_ARGS% -NoLlm"
+if not "%CFG_MONITOR_LLM%"=="0" if defined CFG_LLM_PROCESSES set "MONITOR_ARGS=%MONITOR_ARGS% -LlmProcesses "%CFG_LLM_PROCESSES%""
+
 :start_monitor
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Monitor.ps1" -SetupDrive "%~d0"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Monitor.ps1" %MONITOR_ARGS%
 set "MONITOR_EXIT=%ERRORLEVEL%"
 if "%MONITOR_EXIT%"=="0" goto :after_monitor
 echo.
@@ -167,7 +273,12 @@ popd
 goto :start_monitor
 :after_monitor
 
-if /I "%SETUP_WAMP_SKIP_CODE_LAUNCH%"=="1" (
+REM Open the copied project in VS Code (setting: openInVscode; needs copyProject)
+if "%CFG_OPEN_VSCODE%"=="0" (
+    echo VS Code launch is disabled in settings.json. Skipping.
+) else if "%CFG_COPY_PROJECT%"=="0" (
+    echo Skipping VS Code launch: the project was not copied.
+) else if /I "%SETUP_WAMP_SKIP_CODE_LAUNCH%"=="1" (
     echo Skipping VS Code launch.
 ) else (
     start "" code "%PROJECT_DEST%"
