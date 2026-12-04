@@ -1,0 +1,16 @@
+{
+  "cleanup": true,
+  "wampFolder": "C:\\wamp64\\www",
+  "sourceFolder": "prova-php-01",
+  "removeMacosJunk": true,
+  "startWamp": true,
+  "importDb": true,
+  "dbFile": "banco.sql",
+  "copyProject": true,
+  "monitorLocalLlm": true,
+  "llmProcesses": "ollama,ollama app,LM Studio,llama-server",
+  "monitorExternalDrive": true,
+  "openInVscode": true,
+  "copyProjectBack": true,
+  "destinationFolder": "resultados"
+}
