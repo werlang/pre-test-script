@@ -11,6 +11,9 @@ REM
 REM Exit codes: 0 = success, 1 = error, 3 = no .sql file found in <folder>
 REM
 REM Optional environment variables:
+REM   DB_FILE=name.sql     Import only the file with this name (searched in the folder tree), or
+REM                        the file at this path relative to the folder (e.g. public\api\banco.sql);
+REM                        without it the folder must contain exactly one .sql file
 REM   WAMP_AUTOSTART=0      Never start WAMP; fail when MySQL is not running
 REM ========================================
 
@@ -50,9 +53,20 @@ for %%I in ("%TARGET_DIR%") do set "TARGET_DIR=%%~fI"
 REM ========================================
 REM Find the .sql file inside the folder (recursive)
 REM macOS AppleDouble files (._*.sql) are ignored
+REM With DB_FILE holding a path (e.g. public\api\banco.sql) the file is taken
+REM relative to the folder instead of searched
 REM ========================================
+if "%MODE%"=="import" if defined DB_FILE set "DB_FILE=%DB_FILE:/=\%"
+if "%MODE%"=="import" if defined DB_FILE if not "%DB_FILE%"=="%DB_FILE:\=%" (
+    if exist "%TARGET_DIR%\%DB_FILE%" (
+        set "SQL_FILE=%TARGET_DIR%\%DB_FILE%"
+        set "SQL_COUNT=1"
+    )
+    goto :after_sql_search
+)
 echo Searching for .sql files in "%TARGET_DIR%"...
 for /r "%TARGET_DIR%" %%F in (*.sql) do call :add_sql "%%~fF"
+:after_sql_search
 
 if "%SQL_COUNT%"=="0" goto :no_sql
 
@@ -153,6 +167,10 @@ if /I not "%IMPORT_DATABASE_NO_PAUSE%"=="1" pause
 exit /b 1
 
 :no_sql
+if "%MODE%"=="import" if defined DB_FILE (
+    echo ERROR: No file named "%DB_FILE%" found in "%TARGET_DIR%".
+    goto :fail
+)
 echo No .sql file found in "%TARGET_DIR%". Nothing to do.
 echo.
 if /I not "%IMPORT_DATABASE_NO_PAUSE%"=="1" pause
@@ -167,6 +185,8 @@ REM *.sql also matches 8.3 short names (e.g. data.sqlite), so check the real ext
 if /I not "%~x1"==".sql" exit /b 0
 set "CANDIDATE_NAME=%~nx1"
 if "%CANDIDATE_NAME:~0,2%"=="._" exit /b 0
+REM With DB_FILE set (import mode only) only the file with that name counts
+if "%MODE%"=="import" if defined DB_FILE if /I not "%CANDIDATE_NAME%"=="%DB_FILE%" exit /b 0
 set /a SQL_COUNT+=1
 set "SQL_FILE=%~f1"
 echo - Found: %~f1

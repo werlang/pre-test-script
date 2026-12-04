@@ -81,9 +81,10 @@ O `import_database.bat` recebe a pasta da prova como argumento, procura um arqui
 | `import_database.bat prova-php-01 cleanup` | Só remove o(s) banco(s) do `.sql`, sem executar o script |
 
 - Antes de importar ou remover, o script chama o `start_wamp.bat`, que verifica se o servidor MySQL está respondendo (`mysqladmin ping`). Se não estiver, abre o WAMP do mesmo jeito que o atalho do laboratório, como `Administrador` e com a senha salva (`runas /user:Administrador /savecred "cmd /C c:\wamp64\wampmanager.exe"`), e espera o MySQL subir por até 60 segundos (`MYSQL_START_TIMEOUT`). Se o WAMP já estiver aberto com o MySQL parado, inicia o serviço do MySQL/MariaDB da mesma forma. O usuário pode ser trocado com `WAMP_ADMIN_USER`. Se a senha ainda não estiver salva, o `runas` pede a senha uma vez no terminal. Com `WAMP_AUTOSTART=0` (`startWamp: false`), o WAMP não é aberto e o script dá erro se o MySQL estiver desligado.
+- Com `DB_FILE` definido (`dbFile` no `settings.json`), só esse arquivo é importado, mesmo que a pasta tenha outros `.sql`: um nome simples é procurado nas subpastas e um caminho (`public/api/banco.sql` ou `public\api\banco.sql`) é lido a partir da pasta da prova. Se ele não existir, o script dá erro. O modo `cleanup` ignora `DB_FILE`.
 - Se não houver `.sql` na pasta, o WAMP não é iniciado.
 - A pasta pode ser relativa ao script (ex: `prova-php-01`) ou um caminho completo.
-- A pasta deve ter **um único** `.sql`. Com mais de um, o script dá erro. Sem nenhum, ele avisa e termina sem erro (o setup segue sem importar).
+- A pasta deve ter **um único** `.sql` (a menos que `DB_FILE` esteja definido). Com mais de um, o script dá erro. Sem nenhum, ele avisa e termina sem erro (o setup segue sem importar).
 - Arquivos de metadados do macOS (`._*.sql`) são ignorados.
 - No modo `cleanup`, os nomes dos bancos são lidos das instruções `CREATE DATABASE`/`CREATE SCHEMA` e `USE` do arquivo, e cada um é removido com `DROP DATABASE IF EXISTS`. Os bancos de sistema do MySQL (`mysql`, `sys`, `information_schema`, `performance_schema`) nunca são removidos.
 - O `cleanup_wamp.bat` usa o modo `cleanup` em cada pasta do `www` antes de apagá-la, para remover o banco da prova anterior.
