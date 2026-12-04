@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
+  <title>Sessão de prova</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="masthead">
+      <div class="masthead__inner">
+        <div>
+          <h1>Sessão de prova</h1>
+          <p>Preparação e encerramento do laboratório WAMP</p>
+        </div>
+        <p class="masthead__path" id="project-path" title="Pasta do projeto"></p>
+      </div>
+    </header>
+
+    <main class="workspace" id="workspace">
+      <section class="mode-section" aria-labelledby="mode-heading">
+        <div class="section-heading">
+          <h2 id="mode-heading">O que você vai fazer</h2>
+          <p>Escolha o momento da prova. O impacto abaixo acompanha cada mudança.</p>
+        </div>
+
+        <fieldset class="mode-switch">
+          <legend class="sr-only">Momento da sessão</legend>
+          <div class="mode-option">
+            <input type="radio" name="session-mode" id="mode-setup" value="setup" checked>
+            <label class="mode-card" for="mode-setup">
+              <span class="mode-card__mark" aria-hidden="true"></span>
+              <span class="mode-card__title">Preparar sessão</span>
+              <span class="mode-card__text">Antes da prova: limpar, copiar e abrir o ambiente.</span>
+            </label>
+          </div>
+          <div class="mode-option">
+            <input type="radio" name="session-mode" id="mode-finish" value="finish">
+            <label class="mode-card" for="mode-finish">
+              <span class="mode-card__mark" aria-hidden="true"></span>
+              <span class="mode-card__title">Encerrar sessão</span>
+              <span class="mode-card__text">Depois da prova: salvar o projeto, encerrar o monitor e limpar.</span>
+            </label>
+          </div>
+        </fieldset>
+      </section>
+
+      <div class="notice" id="notice" role="status" hidden>
+        <div class="notice__body">
+          <strong class="notice__title" id="notice-title"></strong>
+          <p class="notice__text" id="notice-text"></p>
+        </div>
+        <div class="notice__actions">
+          <button type="button" class="button button--quiet" id="notice-retry" hidden>Tentar salvar</button>
+          <button type="button" class="button button--quiet" id="notice-reload" hidden>Recarregar</button>
+        </div>
+      </div>
+
+      <section class="impact-section" aria-labelledby="impact-heading">
+        <div class="impact-head">
+          <div>
+            <h2 id="impact-heading">Impacto desta sessão</h2>
+            <p id="impact-summary">Leia antes de iniciar.</p>
+          </div>
+          <span class="save-state" id="save-state" role="status">Carregando configuração…</span>
+        </div>
+        <p class="impact-lead" id="impact-lead" aria-live="polite"></p>
+        <button type="button" class="impact-toggle" id="impact-toggle" aria-expanded="false" aria-controls="impact-details">Ver todos os efeitos</button>
+        <div class="impact-details" id="impact-details" hidden>
+          <ul class="impact-list" id="impact-list"></ul>
+        </div>
+      </section>
+
+      <section class="settings-section" aria-labelledby="settings-heading">
+        <div class="section-heading">
+          <h2 id="settings-heading">Configuração</h2>
+          <p>As alterações são salvas automaticamente. Campos de texto em branco usam o padrão.</p>
+        </div>
+
+        <div class="settings-groups" id="settings-groups">
+          <fieldset class="setting-group" id="group-machine">
+            <legend>Máquina e limpeza</legend>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label for="cleanup">Limpar o computador</label>
+                <p>Apaga todos os projetos do www e seus bancos, pastas pessoais do usuário, perfil ALUNO, extensões fora da lista e a lixeira.</p>
+              </div>
+              <input type="checkbox" id="cleanup" data-key="cleanup">
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label for="startWamp">Iniciar o WAMP</label>
+                <p>Com o MySQL desligado, importar ou remover bancos falha se o WAMP não iniciar.</p>
+              </div>
+              <input type="checkbox" id="startWamp" data-key="startWamp">
+            </div>
+            <div class="setting-row setting-row--field">
+              <div class="setting-copy">
+                <label for="wampFolder">Pasta do WAMP (www)</label>
+                <p>Em branco usa <code>C:\wamp64\www</code>.</p>
+              </div>
+              <div class="field">
+                <input type="text" id="wampFolder" data-key="wampFolder" autocomplete="off" spellcheck="false" aria-describedby="wampFolder-error">
+                <p class="field-error" id="wampFolder-error" hidden></p>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="setting-group" id="group-project">
+            <legend>Prova</legend>
+            <div class="setting-row setting-row--field">
+              <div class="setting-copy">
+                <label for="sourceFolder">Pasta da prova</label>
+                <p>Nome da pasta no pendrive. Em branco, o console pergunta no preparo e lista o www no encerramento.</p>
+              </div>
+              <div class="field">
+                <input type="text" id="sourceFolder" data-key="sourceFolder" autocomplete="off" spellcheck="false" aria-describedby="sourceFolder-error">
+                <p class="field-error" id="sourceFolder-error" hidden></p>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label for="removeMacosJunk">Remover metadados do macOS</label>
+                <p>Apaga <code>._*</code>, <code>.DS_Store</code> e pastas de índice antes de copiar a prova.</p>
+              </div>
+              <input type="checkbox" id="removeMacosJunk" data-key="removeMacosJunk">
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label for="importDb">Importar o banco da prova</label>
+                <p>Importa o arquivo <code>.sql</code> da pasta da prova.</p>
+              </div>
+              <input type="checkbox" id="importDb" data-key="importDb">
+            </div>
+            <div class="setting-row setting-row--field">
+              <div class="setting-copy">
+                <label for="dbFile">Arquivo .sql</label>
+                <p>Nome ou caminho relativo. Em branco, usa o único <code>.sql</code> encontrado.</p>
+              </div>
+              <div class="field">
+                <input type="text" id="dbFile" data-key="dbFile" autocomplete="off" spellcheck="false" aria-describedby="dbFile-error">
+                <p class="field-error" id="dbFile-error" hidden></p>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label for="copyProject">Copiar a prova para o WAMP</label>
+                <p>Transfere apenas a pasta da prova escolhida para a pasta www.</p>
+              </div>
+              <input type="checkbox" id="copyProject" data-key="copyProject">
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label for="openInVscode">Abrir o projeto no VS Code</label>
+                <p>Só abre quando a cópia para o WAMP está ligada.</p>
+              </div>
+              <input type="checkbox" id="openInVscode" data-key="openInVscode">
+            </div>
+          </fieldset>
+
+          <fieldset class="setting-group" id="group-monitor">
+            <legend>Monitoramento</legend>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label for="monitorLocalLlm">Monitorar LLMs locais</label>
+                <p>Registra processos como Ollama, LM Studio e llama-server durante a prova.</p>
+              </div>
+              <input type="checkbox" id="monitorLocalLlm" data-key="monitorLocalLlm">
+            </div>
+            <div class="setting-row setting-row--field">
+              <div class="setting-copy">
+                <label for="llmProcesses">Processos monitorados</label>
+                <p>Nomes separados por vírgula, sem <code>.exe</code>. Em branco, usa a lista do Monitor.</p>
+              </div>
+              <div class="field">
+                <input type="text" id="llmProcesses" data-key="llmProcesses" autocomplete="off" spellcheck="false" aria-describedby="llmProcesses-error">
+                <p class="field-error" id="llmProcesses-error" hidden></p>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label for="monitorExternalDrive">Registrar dispositivos externos</label>
+                <p>Registra conexões de pendrives e HDs externos durante a prova.</p>
+              </div>
+              <input type="checkbox" id="monitorExternalDrive" data-key="monitorExternalDrive">
+            </div>
+          </fieldset>
+
+          <fieldset class="setting-group" id="group-finish">
+            <legend>Encerramento</legend>
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label for="copyProjectBack">Copiar o projeto de volta</label>
+                <p>Salva um projeto do www na pasta de resultados do pendrive antes da limpeza.</p>
+              </div>
+              <input type="checkbox" id="copyProjectBack" data-key="copyProjectBack">
+            </div>
+            <div class="setting-row setting-row--field">
+              <div class="setting-copy">
+                <label for="destinationFolder">Pasta de resultados</label>
+                <p>Pasta no pendrive que recebe o projeto. Em branco, o console pergunta.</p>
+              </div>
+              <div class="field">
+                <input type="text" id="destinationFolder" data-key="destinationFolder" autocomplete="off" spellcheck="false" aria-describedby="destinationFolder-error">
+                <p class="field-error" id="destinationFolder-error" hidden></p>
+              </div>
+            </div>
+          </fieldset>
+        </div>
+      </section>
+
+      <section class="settings-footer" aria-label="Estado do arquivo">
+        <p class="settings-file" id="settings-file"></p>
+        <p class="settings-warning" id="settings-warning" hidden></p>
+      </section>
+    </main>
+
+    <footer class="command-bar">
+      <div class="command-bar__inner">
+        <div class="command-state">
+          <p id="workflow-state" class="workflow-state">Pronto para começar.</p>
+          <p class="command-hint" id="command-hint">A execução abre um console separado e só termina quando o workflow termina.</p>
+        </div>
+        <button type="button" class="button button--primary" id="start-button">Preparar sessão</button>
+      </div>
+    </footer>
+  </div>
+
+  <dialog class="confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog" class="confirm-dialog__form">
+      <header class="confirm-dialog__head">
+        <h2 id="confirm-title">Confirmar preparação</h2>
+        <p id="confirm-intro"></p>
+      </header>
+      <div class="confirm-dialog__body">
+        <ul class="impact-list impact-list--dialog" id="confirm-impact"></ul>
+        <label class="ack" id="no-copy-ack" hidden>
+          <input type="checkbox" id="no-copy-checkbox">
+          <span>Entendo que o projeto será apagado do WAMP sem uma cópia no pendrive.</span>
+        </label>
+        <p class="dialog-error" id="confirm-error" role="alert" hidden></p>
+      </div>
+      <footer class="confirm-dialog__actions">
+        <button type="submit" class="button button--quiet" value="cancel" autofocus>Cancelar</button>
+        <button type="button" class="button button--primary" id="confirm-start">Preparar sessão</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="confirm-dialog confirm-dialog--small" id="reload-dialog" aria-labelledby="reload-title">
+    <form method="dialog" class="confirm-dialog__form">
+      <header class="confirm-dialog__head">
+        <h2 id="reload-title">Descartar alterações?</h2>
+        <p>O arquivo será lido novamente do disco. As edições não salvas neste aplicativo serão perdidas.</p>
+      </header>
+      <footer class="confirm-dialog__actions">
+        <button type="submit" class="button button--quiet" value="cancel" autofocus>Voltar</button>
+        <button type="button" class="button button--danger" id="reload-confirm">Descartar e recarregar</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

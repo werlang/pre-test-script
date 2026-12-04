@@ -1,2 +1,9 @@
 .DS_Store
 settings.json
+node_modules/
+dist/
+out/
+.settings.json.*.tmp
+.settings.json.*.bak
+SessaoDeProva-win32-x64/
+SessaoDeProva-Windows-x64.zip
