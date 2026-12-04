@@ -9,6 +9,9 @@ REM   import_database.bat <folder>           Finds the .sql inside <folder> (rec
 REM   import_database.bat <folder> cleanup   Only drops the database(s) named in that .sql
 REM
 REM Exit codes: 0 = success, 1 = error, 3 = no .sql file found in <folder>
+REM
+REM Optional environment variables:
+REM   WAMP_AUTOSTART=0      Never start WAMP; fail when MySQL is not running
 REM ========================================
 
 REM Always run from this script folder (important when launched by double-click)
@@ -81,36 +84,19 @@ echo SQL file: "%SQL_FILE%"
 echo.
 
 REM ========================================
-REM Make sure the MySQL server is running; if not, start WAMP and wait for it
+REM Make sure the MySQL server is running
+REM start_wamp.bat starts WAMP when it is not; with WAMP_AUTOSTART=0 it only checks
 REM ========================================
-for %%I in ("%MYSQL_BIN%") do set "MYSQLADMIN_BIN=%%~dpImysqladmin.exe"
-if not defined MYSQL_START_TIMEOUT set "MYSQL_START_TIMEOUT=60"
-
-call :mysql_ping
-if not errorlevel 1 goto :mysql_ready
-
-echo MySQL server is not running. Starting WAMP...
-call :start_wamp
-if errorlevel 1 goto :fail
-
-echo Waiting for MySQL to start (up to %MYSQL_START_TIMEOUT% seconds)...
-set "WAIT_SECONDS=0"
-
-:wait_mysql
-call :mysql_ping
-if not errorlevel 1 goto :mysql_ready
-if %WAIT_SECONDS% GEQ %MYSQL_START_TIMEOUT% (
-    echo ERROR: MySQL did not start after %MYSQL_START_TIMEOUT% seconds. Check the WAMP icon ^(it must be green^).
+if not exist "%~dp0start_wamp.bat" (
+    echo ERROR: start_wamp.bat not found next to this script.
     goto :fail
 )
-REM ping is used as a 2-second sleep (timeout fails when input is redirected)
-ping -n 3 127.0.0.1 >nul
-set /a WAIT_SECONDS+=2
-goto :wait_mysql
 
-:mysql_ready
-echo MySQL server is running.
-echo.
+set "START_WAMP_NO_PAUSE=1"
+set "START_WAMP_MODE="
+if "%WAMP_AUTOSTART%"=="0" set "START_WAMP_MODE=check"
+call "%~dp0start_wamp.bat" %START_WAMP_MODE%
+if errorlevel 1 goto :fail
 
 if "%MODE%"=="cleanup" goto :cleanup
 
@@ -184,52 +170,4 @@ if "%CANDIDATE_NAME:~0,2%"=="._" exit /b 0
 set /a SQL_COUNT+=1
 set "SQL_FILE=%~f1"
 echo - Found: %~f1
-exit /b 0
-
-REM ========================================
-REM Check whether the MySQL server answers
-REM mysqladmin ping returns 0 whenever the server is up (even on access denied),
-REM so a wrong password is not mistaken for a stopped server
-REM ========================================
-:mysql_ping
-if exist "%MYSQLADMIN_BIN%" (
-    "%MYSQLADMIN_BIN%" -u %MYSQL_USER% ping >nul 2>&1
-) else if defined MYSQL_PASS (
-    "%MYSQL_BIN%" -u %MYSQL_USER% -p%MYSQL_PASS% -e "SELECT 1" >nul 2>&1
-) else (
-    "%MYSQL_BIN%" -u %MYSQL_USER% -e "SELECT 1" >nul 2>&1
-)
-exit /b %ERRORLEVEL%
-
-REM ========================================
-REM Start WAMP as the lab administrator, like the lab shortcut does:
-REM   runas.exe /user:Administrador /savecred "cmd /C c:\wamp64\wampmanager.exe"
-REM Running wampmanager.exe directly asks for the admin password and breaks.
-REM /savecred reuses the password saved by the shortcut (asked only the first time).
-REM If WAMP is already open (services stopped), the MySQL/MariaDB services are
-REM started the same way. runas returns right away; the caller waits for MySQL.
-REM ========================================
-:start_wamp
-if not defined WAMP_ADMIN_USER set "WAMP_ADMIN_USER=Administrador"
-if not defined WAMP_MANAGER if exist "C:\wamp64\wampmanager.exe" set "WAMP_MANAGER=C:\wamp64\wampmanager.exe"
-if not defined WAMP_MANAGER if exist "C:\wamp\wampmanager.exe" set "WAMP_MANAGER=C:\wamp\wampmanager.exe"
-
-tasklist /FI "IMAGENAME eq wampmanager.exe" 2>nul | find /I "wampmanager.exe" >nul
-if not errorlevel 1 (
-    echo - WAMP is already open. Starting the MySQL/MariaDB service as %WAMP_ADMIN_USER%...
-    "%SystemRoot%\System32\runas.exe" /user:%WAMP_ADMIN_USER% /savecred "cmd /C net start wampmysqld64 & net start wampmysqld & net start wampmariadb64 & net start wampmariadb"
-    exit /b 0
-)
-
-if not defined WAMP_MANAGER (
-    echo ERROR: wampmanager.exe not found in C:\wamp64 or C:\wamp. Start WAMP manually.
-    exit /b 1
-)
-
-echo - Launching "%WAMP_MANAGER%" as %WAMP_ADMIN_USER%...
-"%SystemRoot%\System32\runas.exe" /user:%WAMP_ADMIN_USER% /savecred "cmd /C %WAMP_MANAGER%"
-if errorlevel 1 (
-    echo ERROR: Could not start WAMP as %WAMP_ADMIN_USER%. Open WAMP with the lab shortcut and try again.
-    exit /b 1
-)
 exit /b 0
