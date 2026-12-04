@@ -8,10 +8,22 @@ Runs as a standard user on built-in Windows PowerShell 5.1. No services, schedul
 
 | When | Script | What happens |
 |------|--------|--------------|
-| Test start | `setup_wamp.bat` (step 3) | Runs `Monitor.ps1` with the drive letter of the setup script. If a watched program is already running, a dialog lists it; close it and press a key to retry. Otherwise a hidden background monitor starts. |
-| Test end | `finish_test.bat` (step 4) | After the project is copied, runs `Monitor.ps1 -Shutdown` from the copied project folder, so the log lands **inside the project folder** on the pendrive. Then cleanup runs. |
+| Test start | `setup_wamp.bat` (step 4) | Runs `Monitor.ps1` with the drive letter of the setup script. If a watched program is already running, a dialog lists it; close it and press a key to retry. Otherwise a hidden background monitor starts. `settings.json` decides what is monitored (see below). |
+| Test end | `finish_test.bat` (step 4) | After the project is copied, runs `Monitor.ps1 -Shutdown` from the copied project folder, so the log lands **inside the project folder** on the pendrive (next to the script when `copyProjectBack` is `false`). Then cleanup runs. |
 
 Manual use: `.\Monitor.ps1` and `.\Monitor.ps1 -Shutdown` (export goes to the **current directory**). Start with `.\Monitor.ps1 -SetupDrive E:` to identify the authorized setup drive in a manual session. Set `SETUP_WAMP_SKIP_MONITOR=1` to skip the monitor in setup.
+
+## Settings
+
+`setup_wamp.bat` turns the `settings.json` keys into `Monitor.ps1` options (see the README for the whole file):
+
+| `settings.json` | Default | `Monitor.ps1` option |
+|-----------------|---------|----------------------|
+| `monitorLocalLlm: false` | `true` | `-NoLlm`: no process scan and no "close these programs" check; `session_start` logs `monitorLlm: false` |
+| `llmProcesses: "ollama,LM Studio"` | built-in `$Watchlist` | `-LlmProcesses`: these names (comma-separated, no `.exe`, no wildcards) replace the whole watchlist. Each is a `Direct` rule and its own runtime label |
+| `monitorExternalDrive: false` | `true` | `-NoDevices` (and no `-SetupDrive`): no device scan; `session_start` logs `monitorDevices: false` |
+
+With both monitoring flags `false` the scripts neither start nor stop the monitor.
 
 ## Execution policy
 
@@ -19,7 +31,7 @@ The batch files call `powershell -NoProfile -ExecutionPolicy Bypass -File ...`. 
 
 ## Watchlist
 
-Edit `$Watchlist` at the top of `Monitor.ps1`. Matching is by process name (case-insensitive, no `.exe`); ambiguous names use `PathLike`. `Kind` is `Direct` (the runtime) or `Supporting` (helper). Current rules:
+Edit `$Watchlist` at the top of `Monitor.ps1`, or pass `-LlmProcesses` (`llmProcesses` in `settings.json`) to replace it for one session. Matching is by process name (case-insensitive, no `.exe`); ambiguous names use `PathLike`. `Kind` is `Direct` (the runtime) or `Supporting` (helper). Current rules:
 
 - Ollama: `ollama`, `ollama app`, `ollama_llama_server` (older runner)
 - LM Studio: `LM Studio`, `llmster`, plus `lms` and `node` only when under `...\.lmstudio\...`
@@ -69,7 +81,7 @@ Exit codes: 0 ok, 1 no active monitor, 2 already running, 3 watched program runn
 
 ## Tests
 
-`tests/Monitor.Tests.ps1` covers rule matching and lifetime tracking (discovery once, exit once, PID reuse, failed enumeration). Run: `powershell -NoProfile -File tests\Monitor.Tests.ps1`.
+`tests/Monitor.Tests.ps1` covers rule matching, the custom process list and lifetime tracking (discovery once, exit once, PID reuse, failed enumeration). Run: `powershell -NoProfile -File tests\Monitor.Tests.ps1`.
 
 **Status:** these tests passed on PowerShell 7 in Linux. Session coordination, mutexes, ACLs, hidden launch and export were **code-reviewed only, not run on Windows**. Run the checklist below before relying on it.
 
@@ -86,6 +98,8 @@ Exit codes: 0 ok, 1 no active monitor, 2 already running, 3 watched program runn
 - [ ] Export to a read-only folder: failure message, original kept, recovery command works.
 - [ ] Kill the monitor from Task Manager, start again: stale session handled, old log kept.
 - [ ] Full flow: `setup_wamp.bat`, launch a runtime, `finish_test.bat`: log inside the copied project folder.
+- [ ] `settings.json` with `monitorLocalLlm: false`: launching Ollama is not logged and does not block the start; device events still are. With `monitorExternalDrive: false`: the reverse.
+- [ ] `settings.json` with `llmProcesses: "notepad"`: opening Notepad is logged (and blocks the start if open), Ollama is not watched.
 
 ## References
 

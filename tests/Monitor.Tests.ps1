@@ -29,6 +29,14 @@ Assert-True ($null -eq (Resolve-Rule $index['node'] 'C:\Program Files\nodejs\nod
 Assert-True ($null -ne (Resolve-Rule $index['node'] 'C:\Users\a\.lmstudio\x\NODE.exe')) 'node.exe under .lmstudio matches (case-insensitive)'
 Assert-True (-not $index.ContainsKey('python')) 'python is not watched'
 
+# --- custom process list (llmProcesses setting) ---
+$custom = ConvertTo-Watchlist 'ollama, LM Studio ,,llama-server.exe'
+Assert-True ($custom.Count -eq 3) 'blank entries are dropped'
+Assert-True ($custom[1].Name -eq 'LM Studio' -and $custom[1].Runtime -eq 'LM Studio' -and $custom[1].Kind -eq 'Direct') 'names are trimmed and kept with spaces'
+$customIndex = Build-RuleIndex $custom
+Assert-True ($customIndex.ContainsKey('lm studio') -and $customIndex.ContainsKey('llama-server') -and -not $customIndex.ContainsKey('ollama app')) 'custom list replaces the defaults and strips .exe'
+Assert-True ((ConvertTo-Watchlist ' , ').Count -eq 0) 'a list without names is empty'
+
 # --- lifetime tracking ---
 $tracked = @{}
 $a = New-Entry 100 1

@@ -6,6 +6,10 @@
     .\Monitor.ps1             Start monitoring (hidden background process).
     .\Monitor.ps1 -SetupDrive E:
                               Mark the physical setup drive as authorized for this session.
+    .\Monitor.ps1 -LlmProcesses "ollama,LM Studio"
+                              Watch only these process names (comma-separated) instead of the default watchlist.
+    .\Monitor.ps1 -NoLlm      Do not watch LLM processes (devices only).
+    .\Monitor.ps1 -NoDevices  Do not log device connections (LLM processes only).
     .\Monitor.ps1 -Shutdown   Stop monitoring and copy the session log into the CURRENT directory.
     .\Monitor.ps1 -Shutdown -SessionId <id>
                               Re-export a session that already finished (recovery).
@@ -21,7 +25,10 @@ param(
     [ValidatePattern('^[0-9a-f]{12}$')]
     [string]$SessionId,
     [ValidatePattern('^[A-Za-z]:$')]
-    [string]$SetupDrive
+    [string]$SetupDrive,
+    [string]$LlmProcesses, # comma-separated process names that replace the default $Watchlist
+    [switch]$NoLlm,        # do not watch LLM processes
+    [switch]$NoDevices     # do not log device connections
 )
 
 # =====================================================================
@@ -59,6 +66,15 @@ $Watchlist = @(
     @{ Runtime = 'llama.cpp'; Kind = 'Direct';     Name = 'llama-server' }
     @{ Runtime = 'llama.cpp'; Kind = 'Direct';     Name = 'llama-cli' }
 )
+
+# Turns a comma-separated list of process names into Direct rules; the name is also the
+# runtime label. Blank entries are dropped.
+function ConvertTo-Watchlist {
+    param([string]$Names)
+    @($Names -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | ForEach-Object {
+        @{ Runtime = $_; Kind = 'Direct'; Name = $_ }
+    })
+}
 
 # Exit codes: 0 ok | 1 no active monitor | 2 already running | 3 watched program already
 # running | 4 startup failure | 5 shutdown timeout | 6 monitor died without finishing | 7 export failed
@@ -428,6 +444,7 @@ function Invoke-DeviceScan {
 function Start-Monitoring {
     param([string]$Id, [string]$Drive)
     $WarningPreference = 'SilentlyContinue'; $ProgressPreference = 'SilentlyContinue'
+    if ($NoDevices) { $Drive = $null }   # no device monitoring, so no setup drive to whitelist
     $paths = Get-SessionPaths $Id
     $instance = New-MonitorMutex 'Instance'
     $haveInstance = $false; $mon = $null; $reason = 'stop-requested'; $ready = $false
@@ -456,6 +473,7 @@ function Start-Monitoring {
             user = $env:USERNAME; computer = $env:COMPUTERNAME; pid = $self.Id
             pollMs = $Config.PollMs; sessionStartUtc = $startUtc.ToString('o')
             devicePollSeconds = $Config.DevicePollSeconds
+            monitorLlm = -not $NoLlm; monitorDevices = -not $NoDevices
             setupDeviceInstanceId = $mon.SetupDevice.InstanceId
         }
         if ($Drive -and -not $mon.SetupDevice) {
@@ -466,8 +484,8 @@ function Start-Monitoring {
         }
 
         # Capture both baselines before the launcher lets the assessment proceed.
-        Invoke-Scan $mon
-        Invoke-DeviceScan $mon
+        if (-not $NoLlm) { Invoke-Scan $mon }
+        if (-not $NoDevices) { Invoke-DeviceScan $mon }
         Set-Content -LiteralPath $paths.Ready -Value $Id -Encoding ASCII
         $ready = $true
 
@@ -475,8 +493,8 @@ function Start-Monitoring {
         $devicePoll = [System.Diagnostics.Stopwatch]::StartNew()
         while (-not (Test-Path -LiteralPath $paths.Stop)) {
             try {
-                Invoke-Scan $mon
-                if ($devicePoll.Elapsed.TotalSeconds -ge $Config.DevicePollSeconds) {
+                if (-not $NoLlm) { Invoke-Scan $mon }
+                if (-not $NoDevices -and $devicePoll.Elapsed.TotalSeconds -ge $Config.DevicePollSeconds) {
                     $devicePoll.Restart()
                     Invoke-DeviceScan $mon
                 }
@@ -554,12 +572,14 @@ function Invoke-Launch {
         if (-not $free) { Show-Message 'The monitor is already running for this user.' 'Information'; return 2 }
         [void](Get-ActiveSession)   # marks leftovers of crashed sessions as stale
 
-        $snapshot = Get-WatchedSnapshot
-        if ($null -eq $snapshot) { Show-Message 'Could not read the process list. Monitor not started.' 'Error'; return 4 }
-        if ($snapshot.Count -gt 0) {
-            $lines = $snapshot.Values | Sort-Object Runtime, Pid | ForEach-Object { '{0}: {1}.exe (PID {2})' -f $_.Runtime, $_.ProcessName, $_.Pid }
-            Show-Message ("These programs are running and must be closed:`n`n{0}`n`nClose them and start the monitor again." -f ($lines -join "`n"))
-            return 3
+        if (-not $NoLlm) {
+            $snapshot = Get-WatchedSnapshot
+            if ($null -eq $snapshot) { Show-Message 'Could not read the process list. Monitor not started.' 'Error'; return 4 }
+            if ($snapshot.Count -gt 0) {
+                $lines = $snapshot.Values | Sort-Object Runtime, Pid | ForEach-Object { '{0}: {1}.exe (PID {2})' -f $_.Runtime, $_.ProcessName, $_.Pid }
+                Show-Message ("These programs are running and must be closed:`n`n{0}`n`nClose them and start the monitor again." -f ($lines -join "`n"))
+                return 3
+            }
         }
 
         $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -567,6 +587,9 @@ function Invoke-Launch {
         # Quote the script path: it may contain spaces (e.g. a flash drive label).
         $argList = @('-NoProfile', '-WindowStyle', 'Hidden', '-File', ('"{0}"' -f $PSCommandPath), '-Background', '-SessionId', $id)
         if ($SetupDrive) { $argList += @('-SetupDrive', $SetupDrive) }
+        if ($LlmProcesses) { $argList += @('-LlmProcesses', ('"{0}"' -f $LlmProcesses)) }   # quoted: names can have spaces
+        if ($NoLlm) { $argList += '-NoLlm' }
+        if ($NoDevices) { $argList += '-NoDevices' }
         # Set WorkingDirectory off the flash drive so it can be safely ejected after setup.
         $proc = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $argList -WorkingDirectory (Get-RootDir) -WindowStyle Hidden -PassThru
 
@@ -658,6 +681,11 @@ function Invoke-Shutdown {
 # =====================================================================
 # ENTRY POINT (skipped when dot-sourced by the tests)
 # =====================================================================
+if ($NoLlm) { $Watchlist = @() }
+elseif ($LlmProcesses) {
+    $custom = ConvertTo-Watchlist $LlmProcesses
+    if ($custom.Count -gt 0) { $Watchlist = $custom }
+}
 $script:RuleIndex = Build-RuleIndex $Watchlist
 
 # Takes the last output value: a stray pipeline value must never become the exit code.
