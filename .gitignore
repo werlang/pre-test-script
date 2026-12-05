@@ -1,9 +1,10 @@
 .DS_Store
 settings.json
+.settings.json.*.tmp
+.settings.json.*.bak
 node_modules/
 dist/
 out/
-.settings.json.*.tmp
-.settings.json.*.bak
 SessaoDeProva-win32-x64/
 SessaoDeProva-Windows-x64.zip
+pre-test-native-Windows-x64.zip
